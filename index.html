@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#6c5ce7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Spelling Star">
+  <title>Spelling Star</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⭐</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="config.js"></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+<main id="app">
+
+  <!-- LOGIN -->
+  <section id="login" class="screen center" hidden>
+    <div class="card login-card">
+      <div class="logo" aria-hidden="true">⭐</div>
+      <h1>Spelling Star</h1>
+      <p class="muted">Practice your spelling words!</p>
+      <form id="login-form">
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button class="btn primary big" type="submit">Let's go!</button>
+        <p id="login-error" class="error-text" hidden>That's not the password. Try again!</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- HOME -->
+  <section id="home" class="screen" hidden>
+    <header class="topbar">
+      <h1 class="brand">⭐ Spelling Star</h1>
+      <nav class="topnav">
+        <button class="btn ghost" data-go="progress">📅 My progress</button>
+        <button class="btn ghost icon-only" data-go="settings" aria-label="Settings">⚙️</button>
+      </nav>
+    </header>
+    <p id="today-line" class="today-line"></p>
+    <div class="stats-row" id="home-stats"></div>
+    <h2>Pick your words</h2>
+    <div id="list-cards" class="cards"></div>
+    <p id="words-error" class="error-text" hidden></p>
+  </section>
+
+  <!-- QUIZ -->
+  <section id="quiz" class="screen" hidden>
+    <div class="quiz-top">
+      <button class="btn icon" id="quit-btn" type="button" aria-label="Quit test">✕</button>
+      <div class="progress" aria-hidden="true"><div id="progress-fill"></div></div>
+      <span id="quiz-count" class="quiz-count"></span>
+    </div>
+    <div id="combo" class="combo" aria-live="polite"></div>
+    <p id="quiz-label" class="quiz-label">Listen and spell:</p>
+    <div class="listen">
+      <button class="btn speaker" id="say-btn" type="button" aria-label="Hear the word">🔊</button>
+      <div class="listen-side">
+        <button class="btn ghost" id="slow-btn" type="button">🐢 Say it slower</button>
+        <button class="btn ghost" id="sentence-btn" type="button">💬 Use it in a sentence</button>
+      </div>
+    </div>
+    <form id="answer-form" autocomplete="off">
+      <input id="answer" class="answer" type="text" inputmode="text" autocomplete="off" autocorrect="off"
+             autocapitalize="off" spellcheck="false" placeholder="Type the word here" aria-label="Your spelling">
+      <button class="btn primary big" id="check-btn" type="submit">Check</button>
+    </form>
+    <div id="feedback" class="feedback" hidden aria-live="polite"></div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="results" class="screen" hidden>
+    <div class="card results-card">
+      <div id="result-stars" class="stars" aria-hidden="true"></div>
+      <h1 id="result-score" class="result-score"></h1>
+      <p id="result-msg" class="result-msg"></p>
+      <div id="result-extra" class="muted"></div>
+      <ul id="result-list" class="result-list"></ul>
+      <div class="btn-row">
+        <button class="btn danger-soft big" id="practice-missed-btn" type="button">Practice the missed words</button>
+        <button class="btn primary big" id="again-btn" type="button">Take it again</button>
+        <button class="btn ghost big" data-go="home" type="button">Home</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PROGRESS -->
+  <section id="progress" class="screen" hidden>
+    <header class="topbar">
+      <button class="btn ghost" data-go="home">← Home</button>
+      <h1 class="brand">My progress</h1>
+      <span></span>
+    </header>
+    <div class="tiles" id="progress-tiles"></div>
+
+    <div class="card">
+      <div class="cal-head">
+        <button class="btn icon" id="cal-prev" type="button" aria-label="Previous month">‹</button>
+        <h2 id="cal-title"></h2>
+        <button class="btn icon" id="cal-next" type="button" aria-label="Next month">›</button>
+      </div>
+      <p id="cal-summary" class="muted center-text"></p>
+      <div id="cal-grid" class="cal-grid"></div>
+      <div class="legend">
+        <span><i class="sw g-great"></i>90%+</span>
+        <span><i class="sw g-good"></i>70–89%</span>
+        <span><i class="sw g-try"></i>under 70%</span>
+        <span class="muted">Number = tests that day</span>
+      </div>
+      <div id="day-detail" class="day-detail"></div>
+    </div>
+
+    <div class="card">
+      <h2>Test scores</h2>
+      <p class="muted">The last 20 tests, oldest on the left.</p>
+      <div id="trend" class="trend"></div>
+    </div>
+
+    <div class="card">
+      <h2>Every word</h2>
+      <p class="muted">⭐ = spelled right the last 2 times in a row.</p>
+      <table class="word-table">
+        <thead><tr><th>Word</th><th>✅ Right</th><th>❌ Missed</th><th></th></tr></thead>
+        <tbody id="word-rows"></tbody>
+      </table>
+      <button class="btn ghost" id="show-all-words" type="button" hidden>Show all words</button>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="settings" class="screen" hidden>
+    <header class="topbar">
+      <button class="btn ghost" data-go="home">← Home</button>
+      <h1 class="brand">Settings</h1>
+      <span></span>
+    </header>
+
+    <div class="card form-card">
+      <h2>Voice</h2>
+      <label for="voice-select">Reading voice</label>
+      <select id="voice-select"></select>
+      <label for="rate">Speaking speed <span id="rate-val" class="muted"></span></label>
+      <input id="rate" type="range" min="0.5" max="1.2" step="0.05">
+      <label class="check"><input id="auto-sentence" type="checkbox"> Read the sentence automatically after each word</label>
+      <label class="check"><input id="sounds" type="checkbox"> Play sounds</label>
+      <button class="btn ghost" id="test-voice" type="button">🔊 Test the voice</button>
+      <p id="no-speech" class="error-text" hidden>This browser can't read words out loud. Try Safari or Chrome.</p>
+    </div>
+
+    <div class="card form-card">
+      <h2>Backup</h2>
+      <p class="muted">Progress is saved on this device. Download a backup now and then, or use it to move progress to another device. Loading a backup adds its tests to the ones already here.</p>
+      <div class="btn-row left">
+        <button class="btn ghost" id="export-btn" type="button">⬇️ Download backup</button>
+        <label class="btn ghost file-btn">⬆️ Load backup<input id="import-file" type="file" accept="application/json,.json" hidden></label>
+      </div>
+    </div>
+
+    <div class="card form-card">
+      <h2>Account</h2>
+      <div class="btn-row left">
+        <button class="btn ghost" id="logout-btn" type="button">Log out</button>
+        <button class="btn danger-soft" id="reset-btn" type="button">Erase all progress</button>
+      </div>
+    </div>
+  </section>
+
+</main>
+<div id="toast" class="toast" hidden></div>
+<div id="confetti" class="confetti" aria-hidden="true"></div>
+</body>
+</html>

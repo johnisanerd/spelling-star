@@ -1,0 +1,35 @@
+# SPELLING WORDS
+#
+# How to add a new week:
+#   1. Add a line that starts with "##" and a name, like:  ## Week of Jan 5
+#   2. Put one word on each line under it (or paste them separated by commas).
+#   3. Put the NEWEST week at the TOP. The app calls the top list "This week".
+#
+# Optional: add a sentence after a "|" and the app can read it out loud.
+# It helps with words that sound alike (piece / peace).
+#
+# Lines that start with a single "#" (like these) are notes and are ignored.
+
+## Week of Dec 15
+because | I wore my coat because it was cold outside.
+friend | My best friend sits next to me at lunch.
+beautiful | The sunset was beautiful tonight.
+different | Every snowflake is different.
+believe | I believe you can do it.
+receive | Did you receive my letter?
+Wednesday | We have art class on Wednesday.
+piece | May I have a piece of cake?
+separate | Please separate the red blocks from the blue ones.
+library | We borrowed three books from the library.
+
+## Week of Dec 8
+answer | Raise your hand if you know the answer.
+enough | Do we have enough chairs for everyone?
+probably | It will probably rain tomorrow.
+favorite | Pizza is my favorite food.
+February | My birthday is in February.
+calendar | Mark the party on the calendar.
+caught | The dog caught the ball.
+thought | I thought about it all day.
+weird | That was a weird dream.
+neighbor | Our neighbor has a big garden.
