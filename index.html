@@ -12,20 +12,11 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⭐</text></svg>">
   <link rel="stylesheet" href="css/style.css">
   <script>
-    // Turn on cross-origin isolation (see coi-sw.js) so the natural voice can use
-    // several processor cores. Reloads once, the first time only.
-    (function () {
-      if (window.crossOriginIsolated || !window.isSecureContext || !('serviceWorker' in navigator)) return;
-      var reloadOnce = function () {
-        if (sessionStorage.getItem('coiReloaded')) return;
-        sessionStorage.setItem('coiReloaded', '1');
-        location.reload();
-      };
-      navigator.serviceWorker.register('coi-sw.js').then(function () {
-        if (navigator.serviceWorker.controller) reloadOnce();
-        else navigator.serviceWorker.addEventListener('controllerchange', reloadOnce);
-      }).catch(function () { /* the app still works, just single-core */ });
-    })();
+    // An earlier version installed a service worker for multi-core speech. It
+    // turned out slower, so remove it wherever it was installed.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }).catch(function () {});
+    }
   </script>
   <script src="config.js"></script>
   <script src="js/mathgen.js" defer></script>
