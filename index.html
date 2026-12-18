@@ -12,6 +12,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⭐</text></svg>">
   <link rel="stylesheet" href="css/style.css">
   <script src="config.js"></script>
+  <script src="js/mathgen.js" defer></script>
   <script src="js/app.js" defer></script>
 </head>
 <body>
@@ -22,7 +23,7 @@
     <div class="card login-card">
       <div class="logo" aria-hidden="true">⭐</div>
       <h1>Spelling Star</h1>
-      <p class="muted">Practice your spelling words!</p>
+      <p class="muted">Practice spelling, fractions and decimals!</p>
       <form id="login-form">
         <label for="password">Password</label>
         <input id="password" type="password" autocomplete="current-password" required>
@@ -42,10 +43,45 @@
       </nav>
     </header>
     <p id="today-line" class="today-line"></p>
-    <div class="stats-row" id="home-stats"></div>
-    <h2>Pick your words</h2>
-    <div id="list-cards" class="cards"></div>
-    <p id="words-error" class="error-text" hidden></p>
+    <div class="subject-tabs" role="tablist">
+      <button class="tab" role="tab" data-subject="spelling" type="button">🔤 Spelling</button>
+      <button class="tab" role="tab" data-subject="math" type="button">🔢 Fractions &amp; Decimals</button>
+    </div>
+
+    <div id="spelling-home">
+      <div class="stats-row" id="home-stats"></div>
+      <h2>Pick your words</h2>
+      <div id="list-cards" class="cards"></div>
+      <p id="words-error" class="error-text" hidden></p>
+    </div>
+
+    <div id="math-home" hidden>
+      <div class="stats-row" id="math-stats"></div>
+      <div class="level-row">
+        <span class="level-label">Level</span>
+        <div class="seg" role="group" aria-label="Math level">
+          <button type="button" data-level="1">Level 1 · 4th grade</button>
+          <button type="button" data-level="2">Level 2 · 5th grade</button>
+        </div>
+      </div>
+      <h2>Pick a skill</h2>
+      <div id="topic-cards" class="cards"></div>
+    </div>
+  </section>
+
+  <!-- MATH QUIZ -->
+  <section id="mquiz" class="screen" hidden>
+    <div class="quiz-top">
+      <button class="btn icon" id="mq-quit" type="button" aria-label="Quit">✕</button>
+      <div class="progress" aria-hidden="true"><div id="mq-fill" class="fill"></div></div>
+      <span id="mq-count" class="quiz-count"></span>
+    </div>
+    <div id="mq-combo" class="combo" aria-live="polite"></div>
+    <p id="mq-label" class="mq-label"></p>
+    <div id="mq-prompt" class="mq-prompt"></div>
+    <div class="mq-tools"><button class="btn ghost" id="mq-say" type="button">🔊 Read it to me</button></div>
+    <div id="mq-answer"></div>
+    <div id="mq-feedback" class="feedback" hidden aria-live="polite"></div>
   </section>
 
   <!-- QUIZ -->
@@ -115,13 +151,18 @@
     </div>
 
     <div class="card">
+      <h2>Fractions &amp; decimals skills</h2>
+      <div id="skill-rows" class="skill-rows"></div>
+    </div>
+
+    <div class="card">
       <h2>Test scores</h2>
       <p class="muted">The last 20 tests, oldest on the left.</p>
       <div id="trend" class="trend"></div>
     </div>
 
     <div class="card">
-      <h2>Every word</h2>
+      <h2>Every spelling word</h2>
       <p class="muted">⭐ = spelled right the last 2 times in a row.</p>
       <table class="word-table">
         <thead><tr><th>Word</th><th>✅ Right</th><th>❌ Missed</th><th></th></tr></thead>

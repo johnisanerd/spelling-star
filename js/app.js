@@ -60,7 +60,7 @@
   // ---------------------------------------------------------------------------
   // Screens
   // ---------------------------------------------------------------------------
-  const SCREENS = ['login', 'home', 'quiz', 'results', 'progress', 'settings'];
+  const SCREENS = ['login', 'home', 'quiz', 'mquiz', 'results', 'progress', 'settings'];
   function show(name) {
     SCREENS.forEach((s) => { $('#' + s).hidden = s !== name; });
     window.scrollTo(0, 0);
@@ -76,7 +76,7 @@
   // ---------------------------------------------------------------------------
   // Settings
   // ---------------------------------------------------------------------------
-  const DEFAULT_SETTINGS = { voice: '', rate: 0.85, sounds: true, autoSentence: false };
+  const DEFAULT_SETTINGS = { voice: '', rate: 0.85, sounds: true, autoSentence: false, mathLevel: 1, subject: 'spelling' };
   const settings = { ...DEFAULT_SETTINGS, ...readJSON(SETTINGS_KEY, {}) };
   const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
@@ -92,18 +92,36 @@
   }
   const saveData = () => localStorage.setItem(DATA_KEY, JSON.stringify(data));
 
-  function totals() {
+  const kindOf = (s) => s.kind || 'spelling';
+  function totals(kind) {
     let wins = 0;
     let losses = 0;
-    data.sessions.forEach((s) => { wins += s.correct; losses += s.total - s.correct; });
-    return { tests: data.sessions.length, wins, losses };
+    let tests = 0;
+    data.sessions.forEach((s) => {
+      if (kind && kindOf(s) !== kind) return;
+      tests++;
+      wins += s.correct;
+      losses += s.total - s.correct;
+    });
+    return { tests, wins, losses };
+  }
+
+  // topic id -> { right, missed } across all math tests
+  function topicStats() {
+    const m = {};
+    MathGen.TOPICS.forEach((t) => { m[t.id] = { right: 0, missed: 0 }; });
+    data.sessions.filter((s) => kindOf(s) === 'math').forEach((s) => s.results.forEach((r) => {
+      if (!m[r.topic]) return;
+      if (r.ok) m[r.topic].right++; else m[r.topic].missed++;
+    }));
+    return m;
   }
 
   // word (lowercase) -> { word, wins, losses, streak }
   function wordStats() {
     const stats = new Map();
     data.sessions
-      .slice()
+      .filter((s) => kindOf(s) === 'spelling')
       .sort((a, b) => a.at - b.at)
       .forEach((s) => s.results.forEach((r) => {
         const k = norm(r.w);
@@ -321,21 +339,33 @@
     return btn;
   }
 
-  function renderHome() {
-    const t = totals();
-    const stats = wordStats();
-    const streak = dayStreak();
-    $('#home-stats').innerHTML = [
-      ['🔥', streak, streak === 1 ? 'day streak' : 'day streak'],
-      ['📝', t.tests, 'tests taken'],
-      ['✅', t.wins, 'words right'],
-      ['❌', t.losses, 'words missed'],
-    ].map(([i, n, l]) => `<div class="stat"><span class="stat-icon">${i}</span><b>${n}</b><span>${l}</span></div>`).join('');
+  const statTiles = (rows) => rows.map(([i, n, l]) => `<div class="stat"><span class="stat-icon">${i}</span><b>${n}</b><span>${l}</span></div>`).join('');
 
+  function renderHome() {
+    const streak = dayStreak();
     const today = sessionsByDay().get(dayKey(new Date())) || [];
     $('#today-line').textContent = today.length
       ? `You practiced ${today.length === 1 ? 'once' : today.length + ' times'} today. Keep it up! 🎉`
-      : 'Ready to practice? Pick a list below.';
+      : 'Ready to practice? Pick something below.';
+
+    const subject = settings.subject === 'math' ? 'math' : 'spelling';
+    document.querySelectorAll('.subject-tabs .tab').forEach((b) => {
+      const on = b.dataset.subject === subject;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on);
+    });
+    $('#spelling-home').hidden = subject !== 'spelling';
+    $('#math-home').hidden = subject !== 'math';
+    if (subject === 'math') { renderMathHome(streak); return; }
+
+    const t = totals('spelling');
+    const stats = wordStats();
+    $('#home-stats').innerHTML = statTiles([
+      ['🔥', streak, 'day streak'],
+      ['📝', t.tests, 'spelling tests'],
+      ['✅', t.wins, 'words right'],
+      ['❌', t.losses, 'words missed'],
+    ]);
 
     const wrap = $('#list-cards');
     wrap.innerHTML = '';
@@ -350,6 +380,293 @@
       const all = [...wordIndex.values()];
       wrap.appendChild(listCard({ title: 'All my words', tag: 'Review', words: all, stats, emoji: '📚' }));
     }
+  }
+
+  document.querySelectorAll('.subject-tabs .tab').forEach((b) => b.addEventListener('click', () => {
+    settings.subject = b.dataset.subject;
+    saveSettings();
+    renderHome();
+  }));
+  document.querySelectorAll('.seg [data-level]').forEach((b) => b.addEventListener('click', () => {
+    settings.mathLevel = Number(b.dataset.level);
+    saveSettings();
+    renderHome();
+  }));
+
+  // Weaker skills get picked more often in mixed practice.
+  function mixWeights(ts) {
+    const w = {};
+    Object.entries(ts).forEach(([id, s]) => {
+      const n = s.right + s.missed;
+      const acc = n ? s.right / n : 0.6;
+      w[id] = 1 + 3 * (1 - acc);
+    });
+    return w;
+  }
+
+  function topicCard({ title, tag, desc, emoji, featured, stat, onClick }) {
+    const n = stat ? stat.right + stat.missed : 0;
+    const p = pct(stat ? stat.right : 0, n);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'list-card' + (featured ? ' featured' : '');
+    btn.innerHTML = `
+      <span class="lc-emoji" aria-hidden="true">${emoji}</span>
+      <span class="lc-body">
+        ${tag ? `<span class="lc-tag">${esc(tag)}</span>` : ''}
+        <span class="lc-title">${esc(title)}</span>
+        <span class="lc-sub">${esc(desc)}${stat ? ` · ${n ? `${p}% right` : 'not tried yet'}` : ''}</span>
+        ${stat ? `<span class="lc-bar"><span class="${n ? grade(p) : ''}" style="width:${p}%"></span></span>` : ''}
+      </span>
+      <span class="lc-go" aria-hidden="true">▶</span>`;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function renderMathHome(streak) {
+    const t = totals('math');
+    $('#math-stats').innerHTML = statTiles([
+      ['🔥', streak, 'day streak'],
+      ['📝', t.tests, 'math tests'],
+      ['✅', t.wins, 'problems right'],
+      ['❌', t.losses, 'problems missed'],
+    ]);
+    const level = settings.mathLevel === 2 ? 2 : 1;
+    document.querySelectorAll('.seg [data-level]').forEach((b) => b.classList.toggle('active', Number(b.dataset.level) === level));
+
+    const ts = topicStats();
+    const tried = MathGen.TOPICS.filter((tp) => ts[tp.id].right + ts[tp.id].missed >= 5);
+    const weakest = tried.sort((a, b) => pct(ts[a.id].right, ts[a.id].right + ts[a.id].missed) - pct(ts[b.id].right, ts[b.id].right + ts[b.id].missed))[0];
+    const wrap = $('#topic-cards');
+    wrap.innerHTML = '';
+    wrap.appendChild(topicCard({
+      title: 'Mixed practice', tag: 'Start here', emoji: '🌈', featured: true,
+      desc: weakest ? `A bit of everything, with extra ${weakest.name.toLowerCase()}` : 'A bit of everything',
+      onClick: () => startMath('mixed'),
+    }));
+    MathGen.TOPICS.forEach((tp) => wrap.appendChild(topicCard({
+      title: tp.name, desc: tp.desc, emoji: tp.emoji, stat: ts[tp.id], onClick: () => startMath(tp.id),
+    })));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Math quiz
+  // ---------------------------------------------------------------------------
+  const M = window.MathGen;
+  let mq = null;
+  const topicName = (id) => (M.TOPICS.find((t) => t.id === id) || {}).name || 'Practice';
+
+  function startMath(topic, questions, name) {
+    const level = settings.mathLevel === 2 ? 2 : 1;
+    const qs = questions || M.makeQuiz(topic, level, 10, mixWeights(topicStats()));
+    const title = name || (topic === 'mixed' ? 'Mixed practice' : topicName(topic));
+    lastQuiz = { kind: 'math', topic, name: title, questions: questions || null };
+    mq = {
+      topic, name: title, level,
+      queue: qs.map((q) => ({ ...q, retry: false })),
+      index: 0, results: [], combo: 0, bestCombo: 0, startedAt: Date.now(), state: 'answering', placed: [],
+    };
+    show('mquiz');
+    showProblem();
+  }
+
+  const curQ = () => mq.queue[mq.index];
+  const sayQ = (q) => say(q.say || M.speakify(q.prompt));
+
+  function showProblem() {
+    const q = curQ();
+    mq.state = 'answering';
+    mq.placed = [];
+    $('#mq-count').textContent = `${mq.index + 1} / ${mq.queue.length}`;
+    $('#mq-fill').style.width = pct(mq.index, mq.queue.length) + '%';
+    $('#mq-label').textContent = (q.retry ? 'Second chance! · ' : '') + topicName(q.topic);
+    $('#mq-feedback').hidden = true;
+    $('#mq-feedback').innerHTML = '';
+    if (q.listen) {
+      $('#mq-prompt').innerHTML = `<button class="btn speaker" id="mq-listen" type="button" aria-label="Hear it again">🔊</button><p>${M.mathHTML(q.prompt)}</p>`;
+      $('#mq-listen').addEventListener('click', () => { say(q.say); focusAnswer(); });
+      $('#mq-say').hidden = true;
+    } else {
+      $('#mq-prompt').innerHTML = `<p>${M.mathHTML(q.prompt)}</p>`;
+      $('#mq-say').hidden = false;
+    }
+    const area = $('#mq-answer');
+    if (q.type === 'input') renderInput(area, q);
+    else if (q.type === 'choice') renderChoices(area, q);
+    else renderOrder(area, q);
+    if (q.listen) say(q.say);
+    focusAnswer();
+  }
+
+  function focusAnswer() {
+    const inp = $('#mq-input');
+    if (inp && !inp.readOnly) inp.focus();
+  }
+
+  const KEYS = ['7', '8', '9', '⌫', '4', '5', '6', '/', '1', '2', '3', '.', '0', ' '];
+  function renderInput(area, q) {
+    area.innerHTML = `<form id="mq-form" class="mq-form" autocomplete="off">
+        <input id="mq-input" class="answer" type="text" inputmode="none" autocomplete="off" autocorrect="off"
+               autocapitalize="off" spellcheck="false" placeholder="${esc(q.placeholder || 'your answer')}" aria-label="Your answer">
+        <div id="mq-preview" class="mq-preview" aria-hidden="true"></div>
+        <div class="keypad">${KEYS.map((k) => `<button type="button" class="key${k === ' ' ? ' wide' : ''}" data-k="${k === ' ' ? 'space' : esc(k)}">${
+          k === ' ' ? 'space <small>for 1 1/2</small>' : k === '/' ? '<b>/</b> <small>fraction</small>' : k === '.' ? '<b>.</b> <small>point</small>' : k}</button>`).join('')}</div>
+        <button class="btn primary big" id="mq-check" type="submit">Check</button>
+      </form>`;
+    const inp = $('#mq-input');
+    const preview = () => {
+      const v = inp.value.trim();
+      $('#mq-preview').innerHTML = /\//.test(v) ? M.mathHTML(v) : '';
+    };
+    inp.addEventListener('input', preview);
+    area.querySelectorAll('.key').forEach((b) => {
+      b.addEventListener('pointerdown', (e) => e.preventDefault()); // keep the cursor in the box
+      b.addEventListener('click', () => {
+        if (inp.readOnly) return;
+        const k = b.dataset.k;
+        if (k === '⌫') inp.value = inp.value.slice(0, -1);
+        else inp.value += k === 'space' ? ' ' : k;
+        preview();
+        inp.focus();
+      });
+    });
+    $('#mq-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (mq.state !== 'answering') { if (mq.state === 'feedback') nextProblem(); return; }
+      if (!inp.value.trim()) { shake(inp); return; }
+      const res = M.check(q, inp.value);
+      if (res.invalid) {
+        toast('Type a number like 3/4, 0.75 or 1 1/2');
+        shake(inp);
+        return;
+      }
+      inp.readOnly = true;
+      inp.classList.add(res.ok ? 'right' : 'wrong');
+      $('#mq-check').hidden = true;
+      area.querySelector('.keypad').classList.add('done');
+      answered(res.ok, inp.value.trim(), res);
+    });
+  }
+
+  function renderChoices(area, q) {
+    area.innerHTML = `<div class="choices ${q.layout || 'stack'}">${q.choices.map((c, i) =>
+      `<button type="button" class="choice" data-i="${i}">${M.mathHTML(c.label)}</button>`).join('')}</div>`;
+    area.querySelectorAll('.choice').forEach((b) => b.addEventListener('click', () => {
+      if (mq.state !== 'answering') return;
+      const c = q.choices[Number(b.dataset.i)];
+      const ok = c.value === q.correct;
+      area.querySelectorAll('.choice').forEach((x) => {
+        x.disabled = true;
+        if (q.choices[Number(x.dataset.i)].value === q.correct) x.classList.add('right');
+      });
+      if (!ok) b.classList.add('wrong');
+      answered(ok, q.layout === 'signs' ? q.text.replace('☐', c.label) : c.label, {});
+    }));
+  }
+
+  function renderOrder(area, q) {
+    const draw = () => {
+      const placed = mq.placed;
+      const done = mq.state !== 'answering';
+      area.innerHTML = `
+        <div class="order-slots">${q.items.map((_, i) => {
+          const it = placed[i] != null ? q.items[placed[i]] : null;
+          return `<button type="button" class="slot${it ? ' filled' : ''}" data-slot="${i}" ${done ? 'disabled' : ''}>${it ? M.mathHTML(it.t) : `<span class="slot-n">${i + 1}</span>`}</button>${i < q.items.length - 1 ? '<span class="lt">&lt;</span>' : ''}`;
+        }).join('')}</div>
+        <p class="order-hint muted">${placed.length < q.items.length ? 'Tap the smallest one first. Tap a box to undo.' : 'Ready? Check your order.'}</p>
+        <div class="chips">${q.items.map((it, i) => (placed.includes(i) ? '' : `<button type="button" class="chip" data-i="${i}" ${done ? 'disabled' : ''}>${M.mathHTML(it.t)}</button>`)).join('')}</div>
+        <button class="btn primary big" id="order-check" type="button" ${placed.length < q.items.length || done ? 'hidden' : ''}>Check</button>`;
+      area.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => { mq.placed.push(Number(b.dataset.i)); draw(); }));
+      area.querySelectorAll('.slot.filled').forEach((b) => b.addEventListener('click', () => { mq.placed.splice(Number(b.dataset.slot), 1); draw(); }));
+      const chk = $('#order-check');
+      if (chk) chk.addEventListener('click', () => {
+        const vals = mq.placed.map((i) => q.items[i].v);
+        const ok = vals.every((v, i) => i === 0 || M.cmp(vals[i - 1], v) < 0);
+        mq.state = 'checked';
+        draw();
+        area.querySelector('.order-slots').classList.add(ok ? 'right' : 'wrong');
+        answered(ok, mq.placed.map((i) => q.items[i].t).join(' < '), {});
+      });
+    };
+    draw();
+  }
+
+  function answered(ok, typed, res) {
+    const q = curQ();
+    if (!q.retry) {
+      mq.results.push({ topic: q.topic, q: q.text, a: q.answerText, ok, t: ok ? undefined : typed });
+      if (!ok) mq.queue.push({ ...q, retry: true });
+    } else {
+      const r = mq.results.find((x) => x.q === q.text);
+      if (r) r.fixed = ok;
+    }
+    mq.state = 'feedback';
+    const fb = $('#mq-feedback');
+    fb.hidden = false;
+    if (ok) {
+      mq.combo++;
+      mq.bestCombo = Math.max(mq.bestCombo, mq.combo);
+      soundRight();
+      fb.innerHTML = `<div class="fb right">
+          <div class="fb-title">✅ ${PRAISE[Math.floor(Math.random() * PRAISE.length)]}</div>
+          ${res.tip ? `<p class="fb-tip">${M.mathHTML(res.tip)}</p>` : ''}
+          ${q.listen ? `<p class="fb-row">You heard: <i>${esc(q.say)}</i></p>` : ''}
+          <button type="button" class="btn success big" id="mq-next">Continue</button>
+        </div>`;
+    } else {
+      mq.combo = 0;
+      soundWrong();
+      fb.innerHTML = `<div class="fb wrong">
+          <div class="fb-title">Not quite!</div>
+          ${res.why ? `<p class="fb-row"><b>${M.mathHTML(res.why)}</b></p>` : ''}
+          ${q.listen ? `<p class="fb-row">You heard: <i>${esc(q.say)}</i></p>` : ''}
+          <p class="fb-row">Answer: <span class="m-answer">${M.mathHTML(q.answerText)}</span></p>
+          <div class="explain"><b>How to get it:</b> ${M.mathHTML(q.explain)}
+            <button type="button" class="btn icon small" id="mq-explain-say" aria-label="Read the explanation">🔊</button></div>
+          <button type="button" class="btn success big" id="mq-next">Got it, continue</button>
+        </div>`;
+      $('#mq-explain-say').addEventListener('click', () => say(M.speakify(q.explain)));
+    }
+    const combo = $('#mq-combo');
+    combo.textContent = mq.combo >= 3 ? `🔥 ${mq.combo} in a row!` : '';
+    if (mq.combo >= 3) { combo.classList.remove('pop'); void combo.offsetWidth; combo.classList.add('pop'); }
+    $('#mq-next').addEventListener('click', nextProblem);
+    $('#mq-next').focus();
+  }
+
+  function nextProblem() {
+    if (!mq || mq.state !== 'feedback') return;
+    mq.index++;
+    if (mq.index >= mq.queue.length) finishMath();
+    else { showProblem(); window.scrollTo(0, 0); }
+  }
+
+  $('#mq-say').addEventListener('click', () => { if (mq) sayQ(curQ()); });
+  $('#mq-quit').addEventListener('click', () => {
+    if (!mq) return;
+    if (mq.results.length === 0 || confirm("Stop this practice? It won't be saved.")) {
+      if (synth) synth.cancel();
+      mq = null;
+      show('home');
+    }
+  });
+
+  let lastMissed = [];
+  function finishMath() {
+    const r = mq.results;
+    const correct = r.filter((x) => x.ok).length;
+    const session = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      kind: 'math', topic: mq.topic, level: mq.level,
+      at: mq.startedAt, end: Date.now(), list: mq.name,
+      total: r.length, correct, bestCombo: mq.bestCombo, results: r,
+    };
+    lastMissed = mq.queue.filter((q) => !q.retry && !r.find((x) => x.q === q.text).ok).map((q) => ({ ...q, retry: false }));
+    data.sessions.push(session);
+    saveData();
+    mq = null;
+    renderResults(session);
+    show('results');
   }
 
   // ---------------------------------------------------------------------------
@@ -558,25 +875,45 @@
     $('#result-stars').innerHTML = [0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}" style="animation-delay:${i * 0.2}s">★</span>`).join('');
     $('#result-score').textContent = `${s.correct} / ${s.total}`;
     $('#result-msg').textContent =
-      p === 100 ? "Perfect score! You're a Spelling Star! 🌟"
+      p === 100 ? (s.kind === 'math' ? 'Perfect score! You\'re a Math Star! 🌟' : "Perfect score! You're a Spelling Star! 🌟")
         : p >= 90 ? 'Amazing work! 🎉'
           : p >= 70 ? 'Nice job! Keep practicing. 👍'
             : p >= 50 ? 'Good effort! Practice the tricky ones. 💪'
               : 'Every try makes you better. Let\'s practice! 💪';
     const mins = Math.max(1, Math.round((s.end - s.at) / 60000));
     $('#result-extra').textContent = `${p}% · ${plural(mins, 'minute')}${s.bestCombo >= 3 ? ` · best streak ${s.bestCombo} in a row 🔥` : ''}`;
-    $('#result-list').innerHTML = s.results.map((r) => `<li class="${r.ok ? 'ok' : 'miss'}">
-        <span>${r.ok ? '✅' : '❌'} <b>${esc(r.w)}</b></span>
-        ${r.ok ? '' : `<span class="muted">you typed “${esc(r.t || '')}”${r.fixed ? ' · got it on the 2nd try' : ''}</span>`}
-      </li>`).join('');
-    const missed = s.results.filter((r) => !r.ok).map((r) => wordIndex.get(norm(r.w)) || { word: r.w, sentence: '' });
-    const pm = $('#practice-missed-btn');
-    pm.hidden = !missed.length;
-    pm.onclick = () => startQuiz('Missed words', missed);
+    const second = (r) => (r.fixed ? ' · got it on the 2nd try' : '');
+    if (s.kind === 'math') {
+      $('#result-list').innerHTML = s.results.map((r) => `<li class="${r.ok ? 'ok' : 'miss'}">
+          <span>${r.ok ? '✅' : '❌'} ${MathGen.mathHTML(r.ok && r.q.includes('☐') ? r.a : r.q)}</span>
+          ${r.ok ? '' : `<span class="muted">answer ${MathGen.mathHTML(r.a)} · you put ${MathGen.mathHTML(r.t || '')}${second(r)}</span>`}
+        </li>`).join('');
+      const missedQs = lastMissed;
+      $('#practice-missed-btn').textContent = 'Practice the missed problems';
+      $('#practice-missed-btn').hidden = !missedQs.length;
+      $('#practice-missed-btn').onclick = () => startMath('missed', missedQs.map((q) => ({ ...q })), 'Missed problems');
+    } else {
+      $('#result-list').innerHTML = s.results.map((r) => `<li class="${r.ok ? 'ok' : 'miss'}">
+          <span>${r.ok ? '✅' : '❌'} <b>${esc(r.w)}</b></span>
+          ${r.ok ? '' : `<span class="muted">you typed “${esc(r.t || '')}”${second(r)}</span>`}
+        </li>`).join('');
+      const missed = s.results.filter((r) => !r.ok).map((r) => wordIndex.get(norm(r.w)) || { word: r.w, sentence: '' });
+      $('#practice-missed-btn').textContent = 'Practice the missed words';
+      $('#practice-missed-btn').hidden = !missed.length;
+      $('#practice-missed-btn').onclick = () => startQuiz('Missed words', missed);
+    }
+    $('#again-btn').textContent = s.kind === 'math' && lastQuiz && !lastQuiz.questions ? 'Practice more' : 'Take it again';
     soundDone();
     if (p >= 90) confetti();
   }
-  $('#again-btn').addEventListener('click', () => { if (lastQuiz) startQuiz(lastQuiz.name, lastQuiz.words); });
+  $('#again-btn').addEventListener('click', () => {
+    if (!lastQuiz) return;
+    if (lastQuiz.kind === 'math') {
+      // Fresh problems for a skill; the same problems again for "missed" practice.
+      if (lastQuiz.questions) startMath(lastQuiz.topic, lastQuiz.questions.map((q) => ({ ...q })), lastQuiz.name);
+      else startMath(lastQuiz.topic);
+    } else startQuiz(lastQuiz.name, lastQuiz.words);
+  });
 
   function confetti() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -604,22 +941,43 @@
   function renderProgress() {
     if (!calMonth) { const n = new Date(); calMonth = new Date(n.getFullYear(), n.getMonth(), 1); }
     if (!selectedDay) selectedDay = dayKey(new Date());
-    const t = totals();
+    const all = totals();
+    const sp = totals('spelling');
+    const ma = totals('math');
     const best = data.sessions.reduce((m, s) => Math.max(m, pct(s.correct, s.total)), 0);
     const days = sessionsByDay().size;
-    $('#progress-tiles').innerHTML = [
-      ['📝', t.tests, 'tests taken'],
+    $('#progress-tiles').innerHTML = statTiles([
+      ['📝', all.tests, 'tests taken'],
       ['📆', days, 'days practiced'],
       ['🔥', dayStreak(), 'day streak'],
-      ['✅', t.wins, 'words right'],
-      ['❌', t.losses, 'words missed'],
-      ['🎯', pct(t.wins, t.wins + t.losses) + '%', 'right overall'],
       ['🏆', best + '%', 'best score'],
-    ].map(([i, n, l]) => `<div class="stat"><span class="stat-icon">${i}</span><b>${n}</b><span>${l}</span></div>`).join('');
+      ['🔤✅', sp.wins, 'words right'],
+      ['🔤❌', sp.losses, 'words missed'],
+      ['🔢✅', ma.wins, 'problems right'],
+      ['🔢❌', ma.losses, 'problems missed'],
+    ]);
     renderCalendar();
     renderDayDetail();
+    renderSkills();
     renderTrend();
     renderWordTable();
+  }
+
+  function renderSkills() {
+    const ts = topicStats();
+    const any = Object.values(ts).some((x) => x.right + x.missed);
+    $('#skill-rows').innerHTML = any
+      ? MathGen.TOPICS.map((tp) => {
+        const x = ts[tp.id];
+        const n = x.right + x.missed;
+        const p = pct(x.right, n);
+        return `<div class="skill-row">
+            <span class="skill-name">${tp.emoji} ${esc(tp.name)}</span>
+            <span class="skill-bar"><span class="${n ? grade(p) : ''}" style="width:${n ? Math.max(p, 4) : 0}%"></span></span>
+            <span class="skill-num">${n ? `${p}% <small class="muted">(${x.right}✅ ${x.missed}❌)</small>` : '<small class="muted">not tried</small>'}</span>
+          </div>`;
+      }).join('')
+      : '<p class="muted">Do some fractions &amp; decimals practice to see each skill here.</p>';
   }
 
   function renderCalendar() {
@@ -655,7 +1013,7 @@
     }
     $('#cal-grid').innerHTML = html;
     $('#cal-summary').textContent = monthTests
-      ? `This month: ${plural(monthTests, 'test')} on ${plural(monthDays, 'day')}, ${pct(monthRight, monthTotal)}% of words right`
+      ? `This month: ${plural(monthTests, 'test')} on ${plural(monthDays, 'day')}, ${pct(monthRight, monthTotal)}% of answers right`
       : 'No tests this month yet.';
   }
 
@@ -673,8 +1031,11 @@
       const time = new Date(s.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
       return `<div class="session-row">
           <span class="pill ${grade(p)}">${p}%</span>
-          <span><b>${esc(s.list)}</b> · ${s.correct}/${s.total} right · ${esc(time)}</span>
-          ${missed.length ? `<span class="muted">Missed: ${missed.map((r) => `${esc(r.w)} <i>(${esc(r.t || '')})</i>`).join(', ')}</span>` : '<span class="muted">No misses! 🌟</span>'}
+          <span>${kindOf(s) === 'math' ? '🔢' : '🔤'} <b>${esc(s.list)}</b> · ${s.correct}/${s.total} right · ${esc(time)}</span>
+          ${!missed.length ? '<span class="muted">No misses! 🌟</span>'
+            : kindOf(s) === 'math'
+              ? `<span class="muted">Missed:<br>${missed.map((r) => `• ${MathGen.mathHTML(r.q)} <i>(answer ${MathGen.mathHTML(r.a)}, put ${MathGen.mathHTML(r.t || '')})</i>`).join('<br>')}</span>`
+              : `<span class="muted">Missed: ${missed.map((r) => `${esc(r.w)} <i>(${esc(r.t || '')})</i>`).join(', ')}</span>`}
         </div>`;
     }).join('');
   }
@@ -685,10 +1046,10 @@
     $('#trend').innerHTML = last.map((s) => {
       const p = pct(s.correct, s.total);
       const when = new Date(s.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-      return `<div class="bar-wrap" title="${esc(when)} · ${esc(s.list)} · ${p}%">
+      return `<div class="bar-wrap" title="${esc(when)} · ${kindOf(s) === 'math' ? 'Math' : 'Spelling'}: ${esc(s.list)} · ${p}%">
           <span class="bar-val">${p}</span>
           <div class="bar ${grade(p)}" style="height:${Math.max(p, 3)}%"></div>
-          <span class="bar-lbl">${esc(when)}</span>
+          <span class="bar-lbl">${kindOf(s) === 'math' ? '🔢' : '🔤'}<br>${esc(when)}</span>
         </div>`;
     }).join('');
   }

@@ -27,6 +27,36 @@ Old weeks can stay in the file. They show up as their own lists, in
 **All my words**, and in **Tricky words** (words she has missed and not yet
 spelled right twice in a row).
 
+## Fractions & decimals
+
+The **🔢 Fractions & Decimals** tab on the home screen practices the skills from
+her teacher's list. Problems are made up fresh every time, so there's nothing to
+type in.
+
+| Skill | What she does |
+| --- | --- |
+| 📖 Read & write | Hears or reads "three eighths" / "forty-five hundredths" and writes 3/8 or 0.45; picks the right words for a number |
+| 🟰 Equivalents | Missing numbers (2/3 = ?/12), simplest form, fraction ↔ decimal, mixed numbers ↔ improper fractions |
+| ⚖️ Compare | Picks <, = or > for fractions and decimals, including traps like 0.5 vs 0.45 |
+| ➗ Add, subtract, multiply, divide | Fractions with like and unlike bottoms, mixed numbers, fraction × fraction, simple division, decimal + − × ÷ |
+| 📶 Least to greatest | Taps 4–5 mixed fractions and decimals into order |
+| 🌈 Mixed practice | A bit of everything, with more problems from her weakest skill |
+
+- **Level 1 (4th grade)** does arithmetic with like bottoms, whole × fraction,
+  and decimals to hundredths. **Level 2 (5th grade)** adds unlike bottoms, mixed
+  numbers, fraction × fraction, division, thousandths, and decimal × and ÷.
+  Pick the level on the Fractions & Decimals tab.
+- On an iPad she answers with the on-screen keypad (it has `/` for fractions,
+  `.` for decimals, and space for mixed numbers like `1 1/2`). On a computer she
+  can just type.
+- Any equal answer counts for arithmetic (6/8 is right, with a nudge that it
+  simplifies to 3/4). When a question asks for a form (simplest form, a decimal,
+  a mixed number), the answer has to be in that form.
+- A wrong answer shows the right one plus a short "how to get it", which the app
+  can read aloud. Missed problems come back once at the end.
+- Math tests show on the same calendar (🔢 vs 🔤), and the progress page has a
+  per-skill score card.
+
 ## Password
 
 The password lives in a repository secret named `SPELLING_PASSWORD`
