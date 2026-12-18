@@ -76,7 +76,7 @@
   // ---------------------------------------------------------------------------
   // Settings
   // ---------------------------------------------------------------------------
-  const DEFAULT_SETTINGS = { voice: '', rate: 0.85, sounds: true, autoSentence: false, mathLevel: 1, subject: 'spelling' };
+  const DEFAULT_SETTINGS = { voice: '', rate: 0.85, sounds: true, autoSentence: false, mathLevel: 1, subject: 'spelling', engine: 'natural', kVoice: 'af_heart', fast: false };
   const settings = { ...DEFAULT_SETTINGS, ...readJSON(SETTINGS_KEY, {}) };
   const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
@@ -203,7 +203,9 @@
   // ---------------------------------------------------------------------------
   const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
   let voices = [];
-  const PREFERRED = ['Samantha', 'Ava', 'Allison', 'Google US English', 'Microsoft Aria', 'Microsoft Jenny', 'Susan', 'Karen', 'Moira'];
+  // Best first: downloaded Premium/Enhanced voices and Edge's "Natural" voices sound far less robotic.
+  const QUALITY = [/premium/i, /enhanced/i, /natural/i, /neural/i, /online/i];
+  const PREFERRED = ['Ava', 'Zoe', 'Evan', 'Allison', 'Nathan', 'Google US English', 'Microsoft Aria', 'Microsoft Jenny', 'Samantha', 'Susan', 'Karen', 'Moira'];
 
   function loadVoices() {
     if (!synth) return;
@@ -214,6 +216,10 @@
     if (!voices.length) return null;
     const chosen = voices.find((v) => v.name === settings.voice);
     if (chosen) return chosen;
+    for (const q of QUALITY) {
+      const v = voices.find((x) => q.test(x.name) && /en[-_]US/i.test(x.lang)) || voices.find((x) => q.test(x.name));
+      if (v) return v;
+    }
     for (const p of PREFERRED) {
       const v = voices.find((x) => x.name.includes(p) && /en[-_]US/i.test(x.lang)) || voices.find((x) => x.name.includes(p));
       if (v) return v;
@@ -222,11 +228,37 @@
   }
   // Speak one or more pieces of text, in order. Must run inside a tap/keypress
   // the first time, or iPads stay silent.
+  const NV = window.NaturalVoice;
+  // Kokoro speed 1.0 is a normal pace; the slider's default (0.85) maps to it.
+  const kSpeed = (mul) => Math.min(1.5, Math.max(0.5, (settings.rate / 0.85) * mul));
   function say(texts, rateMul = 1) {
+    const list = [].concat(texts).filter(Boolean);
+    if (settings.engine === 'natural' && NV && NV.speak(list, settings.kVoice, kSpeed(rateMul), (ts) => deviceSpeak(ts, rateMul))) {
+      if (synth) synth.cancel();
+      return;
+    }
+    deviceSay(list, rateMul);
+  }
+  function prefetchSpeech(texts) {
+    if (settings.engine === 'natural' && NV) NV.prefetch(texts, settings.kVoice, kSpeed(1));
+  }
+  function stopSpeech() {
+    if (synth) synth.cancel();
+    if (NV) { NV.stopAll(); NV.clearQueue(); }
+  }
+  function startNaturalVoice() {
+    if (settings.engine === 'natural' && NV) NV.start({ fast: settings.fast, voice: settings.kVoice });
+  }
+  function deviceSay(texts, rateMul = 1) {
+    if (NV) NV.stopAll();
+    if (synth) synth.cancel();
+    deviceSpeak(texts, rateMul);
+  }
+  // Queue texts on the device voice without stopping anything else.
+  function deviceSpeak(texts, rateMul = 1) {
     if (!synth) { toast("This browser can't read words out loud."); return; }
-    synth.cancel();
     const v = currentVoice();
-    [].concat(texts).forEach((text) => {
+    texts.forEach((text) => {
       const u = new SpeechSynthesisUtterance(text);
       if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'en-US'; }
       u.rate = Math.max(0.3, settings.rate * rateMul);
@@ -298,6 +330,7 @@
   });
 
   async function enterApp() {
+    startNaturalVoice();
     try {
       await loadWords();
       $('#words-error').hidden = true;
@@ -468,6 +501,7 @@
     };
     show('mquiz');
     showProblem();
+    prefetchSpeech(mq.queue.filter((q) => q.listen).map((q) => q.say));
   }
 
   const curQ = () => mq.queue[mq.index];
@@ -645,7 +679,7 @@
   $('#mq-quit').addEventListener('click', () => {
     if (!mq) return;
     if (mq.results.length === 0 || confirm("Stop this practice? It won't be saved.")) {
-      if (synth) synth.cancel();
+      stopSpeech();
       mq = null;
       show('home');
     }
@@ -653,6 +687,7 @@
 
   let lastMissed = [];
   function finishMath() {
+    if (NV) NV.clearQueue();
     const r = mq.results;
     const correct = r.filter((x) => x.ok).length;
     const session = {
@@ -690,6 +725,9 @@
     };
     show('quiz');
     showWord();
+    // Make the rest of the words (then the sentences) in the background.
+    prefetchSpeech(quiz.queue.map((q) => q.word));
+    prefetchSpeech(quiz.queue.map((q) => q.sentence));
   }
 
   const current = () => quiz.queue[quiz.index];
@@ -840,13 +878,14 @@
   $('#quit-btn').addEventListener('click', () => {
     if (!quiz) return;
     if (quiz.results.length === 0 || confirm('Stop this test? It won\'t be saved.')) {
-      if (synth) synth.cancel();
+      stopSpeech();
       quiz = null;
       show('home');
     }
   });
 
   function finish() {
+    if (NV) NV.clearQueue();
     const r = quiz.results;
     const correct = r.filter((x) => x.ok).length;
     const session = {
@@ -1091,8 +1130,31 @@
     $('#auto-sentence').checked = settings.autoSentence;
     $('#sounds').checked = settings.sounds;
     $('#no-speech').hidden = !!synth;
+    document.querySelectorAll('input[name="engine"]').forEach((r) => { r.checked = r.value === settings.engine; });
+    $('#nv-voice').innerHTML = NV.VOICES.map((v) => `<option value="${v.id}"${v.id === settings.kVoice ? ' selected' : ''}>${esc(v.name)}</option>`).join('');
+    $('#nv-options').hidden = settings.engine !== 'natural';
+    $('#nv-fast-row').hidden = !NV.hasWebGPU();
+    $('#nv-fast').checked = settings.fast;
+    renderVoiceStatus(NV.status());
   }
-  $('#voice-select').addEventListener('change', (e) => { settings.voice = e.target.value; saveSettings(); say('Hello! Let\'s practice spelling.'); });
+  document.querySelectorAll('input[name="engine"]').forEach((r) => r.addEventListener('change', () => {
+    settings.engine = r.value;
+    saveSettings();
+    if (settings.engine === 'natural') startNaturalVoice();
+    renderSettings();
+  }));
+  $('#nv-voice').addEventListener('change', (e) => {
+    settings.kVoice = e.target.value;
+    saveSettings();
+    say("Hi! I'll read your spelling words.");
+  });
+  $('#nv-fast').addEventListener('change', (e) => {
+    settings.fast = e.target.checked;
+    saveSettings();
+    startNaturalVoice();
+    renderSettings();
+  });
+  $('#voice-select').addEventListener('change', (e) => { settings.voice = e.target.value; saveSettings(); deviceSay(['Hello! Let\'s practice spelling.']); });
   $('#rate').addEventListener('input', (e) => { settings.rate = Number(e.target.value); $('#rate-val').textContent = `(${settings.rate.toFixed(2)}×)`; saveSettings(); });
   $('#rate').addEventListener('change', () => say('beautiful'));
   $('#auto-sentence').addEventListener('change', (e) => { settings.autoSentence = e.target.checked; saveSettings(); });
@@ -1139,6 +1201,29 @@
     saveData();
     toast('Progress erased.');
   });
+
+  // ---------------------------------------------------------------------------
+  // Natural voice status (home banner, settings line, "thinking" speaker)
+  // ---------------------------------------------------------------------------
+  function voiceStatusText(st) {
+    if (settings.engine !== 'natural') return 'Using the device voice.';
+    if (st.state === 'loading') return st.progress < 100
+      ? `Downloading the natural voice (one time only)… ${st.progress}%`
+      : 'Warming up the natural voice…';
+    if (st.state === 'ready') return `Natural voice is ready ✨ (${st.mode === 'webgpu' ? 'fast mode, graphics chip' : 'standard mode'})`;
+    if (st.state === 'error') return `Natural voice couldn't start here, so the device voice is being used. (${st.error})`;
+    return 'Natural voice is off.';
+  }
+  function renderVoiceStatus(st) {
+    const home = $('#voice-status');
+    const show = settings.engine === 'natural' && (st.state === 'loading');
+    home.hidden = !show;
+    if (show) home.innerHTML = `🎙️ ${esc(voiceStatusText(st))}<span class="vs-bar"><span style="width:${st.progress}%"></span></span>`;
+    const line = $('#nv-status');
+    if (line) line.textContent = voiceStatusText(st);
+    document.body.classList.toggle('voice-busy', !!st.busy);
+  }
+  if (NV) NV.onChange(renderVoiceStatus);
 
   // ---------------------------------------------------------------------------
   // Start

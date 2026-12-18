@@ -57,6 +57,22 @@ type in.
 - Math tests show on the same calendar (🔢 vs 🔤), and the progress page has a
   per-skill score card.
 
+## Voice
+
+Words, sentences and listening problems are read by **Kokoro**, an open-source
+neural voice that runs on her device (in a background thread), with no server or
+API key. The first visit downloads the voice model once (about 92 MB) from
+Hugging Face; after that it loads from the browser's cache. While it downloads,
+or if a device can't run it, the app uses the built-in device voice.
+
+- Settings → Voice: pick the natural voice (Heart is the default), switch back to
+  the device voice, or turn on **Fast mode** on devices with WebGPU (uses the
+  graphics chip; one-time 325 MB download).
+- The first word of a test takes a second or two; the rest of the words are made
+  ahead of time, so they play right away.
+- The Kokoro browser build is included in `js/vendor/` (kokoro-js 1.2.1,
+  Apache-2.0).
+
 ## Password
 
 The password lives in a repository secret named `SPELLING_PASSWORD`

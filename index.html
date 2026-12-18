@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="css/style.css">
   <script src="config.js"></script>
   <script src="js/mathgen.js" defer></script>
+  <script src="js/voice.js" defer></script>
   <script src="js/app.js" defer></script>
 </head>
 <body>
@@ -43,6 +44,7 @@
       </nav>
     </header>
     <p id="today-line" class="today-line"></p>
+    <p id="voice-status" class="voice-status" hidden></p>
     <div class="subject-tabs" role="tablist">
       <button class="tab" role="tab" data-subject="spelling" type="button">🔤 Spelling</button>
       <button class="tab" role="tab" data-subject="math" type="button">🔢 Fractions &amp; Decimals</button>
@@ -182,8 +184,17 @@
 
     <div class="card form-card">
       <h2>Voice</h2>
-      <label for="voice-select">Reading voice</label>
+      <label class="check"><input type="radio" name="engine" value="natural"> ✨ Natural voice (an AI voice that runs on this device)</label>
+      <label class="check"><input type="radio" name="engine" value="device"> Device voice (built in, more robotic)</label>
+      <div id="nv-options" class="nv-options">
+        <label for="nv-voice">Natural voice</label>
+        <select id="nv-voice"></select>
+        <label class="check" id="nv-fast-row"><input id="nv-fast" type="checkbox"> Fast mode: use the graphics chip (one-time 325 MB download instead of 92 MB)</label>
+        <p id="nv-status" class="muted"></p>
+      </div>
+      <label for="voice-select">Device voice <span class="muted">(also the backup)</span></label>
       <select id="voice-select"></select>
+      <p class="muted small-note">On an iPad, better device voices are free: Settings → Accessibility → Spoken Content → Voices → English, then download one marked Premium or Enhanced (like Ava or Zoe).</p>
       <label for="rate">Speaking speed <span id="rate-val" class="muted"></span></label>
       <input id="rate" type="range" min="0.5" max="1.2" step="0.05">
       <label class="check"><input id="auto-sentence" type="checkbox"> Read the sentence automatically after each word</label>

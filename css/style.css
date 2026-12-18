@@ -262,6 +262,15 @@ input[type="range"] { width: 100%; accent-color: var(--primary); }
 .skill-bar span { display: block; height: 100%; border-radius: 99px; }
 .skill-num { font-weight: 800; white-space: nowrap; }
 
+/* Natural voice */
+.voice-status { background: #f1edff; color: var(--primary-dark); border-radius: 12px; padding: 10px 12px; font-weight: 700; margin: 0 0 14px; }
+.vs-bar { display: block; height: 6px; background: #ddd6ff; border-radius: 99px; margin-top: 8px; overflow: hidden; }
+.vs-bar span { display: block; height: 100%; background: var(--primary); transition: width 0.3s; }
+.nv-options { display: grid; gap: 8px; padding: 10px 12px; background: #faf7f2; border-radius: 12px; }
+.small-note { font-size: 0.88rem; margin: 0; }
+body.voice-busy .btn.speaker { animation: thinking 1s ease-in-out infinite; }
+@keyframes thinking { 50% { filter: brightness(1.25); transform: scale(0.96); } }
+
 /* Toast + confetti */
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff;
