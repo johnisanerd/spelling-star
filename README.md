@@ -68,8 +68,8 @@ or if a device can't run it, the app uses the built-in device voice.
 - Settings → Voice: pick the natural voice (Heart is the default), switch back to
   the device voice, or turn on **Fast mode** on devices with WebGPU (uses the
   graphics chip; one-time 325 MB download).
-- The first word of a test takes a second or two; the rest of the words are made
-  ahead of time, so they play right away.
+- The first word of a test takes a second or two; the other words and each word's
+  sentence are made ahead of time, so they play right away.
 - The Kokoro browser build is included in `js/vendor/` (kokoro-js 1.2.1,
   Apache-2.0).
 

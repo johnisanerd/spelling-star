@@ -239,8 +239,9 @@
     }
     deviceSay(list, rateMul);
   }
-  function prefetchSpeech(texts) {
-    if (settings.engine === 'natural' && NV) NV.prefetch(texts, settings.kVoice, kSpeed(1));
+  // priority: 0 = whenever, 1 = soon (right after whatever is being said now)
+  function prefetchSpeech(texts, priority = 0) {
+    if (settings.engine === 'natural' && NV) NV.prefetch(texts, settings.kVoice, kSpeed(1), priority);
   }
   function stopSpeech() {
     if (synth) synth.cancel();
@@ -725,9 +726,8 @@
     };
     show('quiz');
     showWord();
-    // Make the rest of the words (then the sentences) in the background.
-    prefetchSpeech(quiz.queue.map((q) => q.word));
-    prefetchSpeech(quiz.queue.map((q) => q.sentence));
+    // Make the rest of the words and their sentences in the background.
+    prefetchSpeech(quiz.queue.flatMap((q) => [q.word, q.sentence]));
   }
 
   const current = () => quiz.queue[quiz.index];
@@ -755,6 +755,8 @@
     $('#progress-fill').style.width = pct(quiz.index, quiz.queue.length) + '%';
     input.focus();
     sayWord();
+    // Have this word's sentence ready in case she taps "Use it in a sentence".
+    if (item.sentence) prefetchSpeech([item.sentence], 1);
   }
 
   // Mark the letters of the correct word she left out or got wrong.
@@ -869,7 +871,6 @@
   }
 
   $('#say-btn').addEventListener('click', () => { sayWord(); $('#answer').focus(); });
-  $('#slow-btn').addEventListener('click', () => { say(current().word, 0.6); $('#answer').focus(); });
   $('#sentence-btn').addEventListener('click', () => {
     const it = current();
     say([it.sentence, it.word]);

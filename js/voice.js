@@ -26,7 +26,7 @@
   let sources = [];
   let playToken = 0;
   let waiting = 0;
-  const FIRST_WAIT_MS = 8000;
+  const FIRST_WAIT_MS = 12000;
 
   const supported = () => typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && !!(window.AudioContext || window.webkitAudioContext);
   const hasWebGPU = () => !!navigator.gpu;
@@ -97,23 +97,24 @@
 
   const keyOf = (text, voice, speed) => `${voice}|${speed.toFixed(2)}|${text}`;
 
-  function request(text, voice, speed, urgent) {
+  // priority: 2 = say it now, 1 = soon, 0 = whenever
+  function request(text, voice, speed, priority) {
     const id = keyOf(text, voice, speed);
     let e = cache.get(id);
     if (!e) {
       e = { chunks: [], sr: 24000, done: false, failed: false, waiters: new Set() };
       cache.set(id, e);
-      worker.postMessage({ type: 'gen', id, text, voice, speed, urgent });
-    } else if (urgent && !e.done && !e.chunks.length) {
-      worker.postMessage({ type: 'promote', id });
+      worker.postMessage({ type: 'gen', id, text, voice, speed, priority });
+    } else if (priority > 0 && !e.done && !e.chunks.length) {
+      worker.postMessage({ type: 'promote', id, priority });
     }
     return e;
   }
 
   // Make audio ahead of time (for the next words in a test).
-  function prefetch(texts, voice, speed) {
+  function prefetch(texts, voice, speed, priority = 0) {
     if (!worker || (state !== 'ready' && state !== 'loading')) return;
-    texts.filter(Boolean).forEach((t) => request(t, voice, speed, false));
+    texts.filter(Boolean).forEach((t) => request(t, voice, speed, priority));
   }
   function clearQueue() { if (worker) worker.postMessage({ type: 'clear' }); }
 
@@ -135,7 +136,7 @@
     if (c.state === 'suspended') c.resume();
     const list = texts.filter(Boolean);
     // Ask for them last-to-first so the first one ends up at the front of the line.
-    const entries = list.slice().reverse().map((t) => request(t, voice, speed, true)).reverse();
+    const entries = list.slice().reverse().map((t) => request(t, voice, speed, 2)).reverse();
     let at = 0;
     (async () => {
       for (let k = 0; k < entries.length; k++) {
