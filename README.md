@@ -70,6 +70,14 @@ or if a device can't run it, the app uses the built-in device voice.
   graphics chip; one-time 325 MB download).
 - The first word of a test takes a second or two; the other words and each word's
   sentence are made ahead of time, so they play right away.
+- When the app opens, it makes every word and sentence in `words.txt` in the
+  background (this week's first) and saves them on the device, so after the
+  first visit they're ready instantly. The home screen shows "Getting the words
+  ready… 12 of 40" while it works; she can start anytime.
+- `coi-sw.js` is a tiny service worker that turns on cross-origin isolation
+  (GitHub Pages can't send those headers), which lets the voice use several
+  processor cores: roughly 2x faster. The page reloads once on the first visit
+  to switch it on.
 - The Kokoro browser build is included in `js/vendor/` (kokoro-js 1.2.1,
   Apache-2.0).
 

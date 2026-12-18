@@ -34,7 +34,7 @@ jobs:
           fi
           HASH=$(printf '%s%s' "$SALT" "$SPELLING_PASSWORD" | sha256sum | cut -d' ' -f1)
           mkdir -p _site
-          cp -R index.html css js words.txt _site/
+          cp -R index.html coi-sw.js css js words.txt _site/
           printf 'window.SPELLING_CONFIG = { salt: "%s", passwordHash: "%s" };\n' "$SALT" "$HASH" > _site/config.js
           touch _site/.nojekyll
 

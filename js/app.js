@@ -245,10 +245,21 @@
   }
   function stopSpeech() {
     if (synth) synth.cancel();
-    if (NV) { NV.stopAll(); NV.clearQueue(); }
+    if (NV) NV.stopAll();
   }
   function startNaturalVoice() {
-    if (settings.engine === 'natural' && NV) NV.start({ fast: settings.fast, voice: settings.kVoice });
+    if (settings.engine === 'natural' && NV) {
+      NV.start({ fast: settings.fast, voice: settings.kVoice });
+      warmSpeech();
+    }
+  }
+  // Make every word and sentence in the background, this week's list first,
+  // so they all play instantly. Finished clips are saved on the device.
+  function warmSpeech() {
+    if (settings.engine !== 'natural' || !NV || !lists.length) return;
+    const texts = [];
+    lists.forEach((l) => l.words.forEach((w) => texts.push(w.word, w.sentence)));
+    NV.warm(texts, settings.kVoice, kSpeed(1));
   }
   function deviceSay(texts, rateMul = 1) {
     if (NV) NV.stopAll();
@@ -334,6 +345,7 @@
     startNaturalVoice();
     try {
       await loadWords();
+      warmSpeech();
       $('#words-error').hidden = true;
     } catch (err) {
       $('#words-error').textContent = err.message;
@@ -688,7 +700,6 @@
 
   let lastMissed = [];
   function finishMath() {
-    if (NV) NV.clearQueue();
     const r = mq.results;
     const correct = r.filter((x) => x.ok).length;
     const session = {
@@ -755,8 +766,9 @@
     $('#progress-fill').style.width = pct(quiz.index, quiz.queue.length) + '%';
     input.focus();
     sayWord();
-    // Have this word's sentence ready in case she taps "Use it in a sentence".
-    if (item.sentence) prefetchSpeech([item.sentence], 1);
+    // Have this word's sentence and the next word ready first.
+    const nextItem = quiz.queue[quiz.index + 1];
+    prefetchSpeech([item.sentence, nextItem && nextItem.word], 1);
   }
 
   // Mark the letters of the correct word she left out or got wrong.
@@ -886,7 +898,6 @@
   });
 
   function finish() {
-    if (NV) NV.clearQueue();
     const r = quiz.results;
     const correct = r.filter((x) => x.ok).length;
     const session = {
@@ -1148,6 +1159,7 @@
     settings.kVoice = e.target.value;
     saveSettings();
     say("Hi! I'll read your spelling words.");
+    warmSpeech();
   });
   $('#nv-fast').addEventListener('change', (e) => {
     settings.fast = e.target.checked;
@@ -1157,7 +1169,7 @@
   });
   $('#voice-select').addEventListener('change', (e) => { settings.voice = e.target.value; saveSettings(); deviceSay(['Hello! Let\'s practice spelling.']); });
   $('#rate').addEventListener('input', (e) => { settings.rate = Number(e.target.value); $('#rate-val').textContent = `(${settings.rate.toFixed(2)}×)`; saveSettings(); });
-  $('#rate').addEventListener('change', () => say('beautiful'));
+  $('#rate').addEventListener('change', () => { say('beautiful'); warmSpeech(); });
   $('#auto-sentence').addEventListener('change', (e) => { settings.autoSentence = e.target.checked; saveSettings(); });
   $('#sounds').addEventListener('change', (e) => { settings.sounds = e.target.checked; saveSettings(); if (settings.sounds) soundRight(); });
   $('#test-voice').addEventListener('click', () => say(['Spell the word: friend.', 'My best friend sits next to me at lunch.', 'friend']));
@@ -1217,9 +1229,14 @@
   }
   function renderVoiceStatus(st) {
     const home = $('#voice-status');
-    const show = settings.engine === 'natural' && (st.state === 'loading');
+    const warming = st.state === 'ready' && st.warmTotal > 0 && st.warmed < st.warmTotal;
+    const show = settings.engine === 'natural' && (st.state === 'loading' || warming);
     home.hidden = !show;
-    if (show) home.innerHTML = `🎙️ ${esc(voiceStatusText(st))}<span class="vs-bar"><span style="width:${st.progress}%"></span></span>`;
+    if (show) {
+      const text = warming ? `Getting the words ready to read aloud… ${st.warmed} of ${st.warmTotal}` : voiceStatusText(st);
+      const pctDone = warming ? pct(st.warmed, st.warmTotal) : st.progress;
+      home.innerHTML = `🎙️ ${esc(text)} <small>(you can start anytime)</small><span class="vs-bar"><span style="width:${pctDone}%"></span></span>`;
+    }
     const line = $('#nv-status');
     if (line) line.textContent = voiceStatusText(st);
     document.body.classList.toggle('voice-busy', !!st.busy);

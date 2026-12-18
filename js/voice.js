@@ -31,7 +31,54 @@
   const supported = () => typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && !!(window.AudioContext || window.webkitAudioContext);
   const hasWebGPU = () => !!navigator.gpu;
   const emit = () => listeners.forEach((fn) => { try { fn(status()); } catch { /* ignore */ } });
-  const status = () => ({ state, progress, error: errorMsg, mode, busy: waiting > 0 });
+  const status = () => ({ state, progress, error: errorMsg, mode, busy: waiting > 0, warmed: warmIds.size - warmPending(), warmTotal: warmIds.size });
+
+  // ---- Saved clips: finished audio is kept on the device (IndexedDB), so the
+  // words are ready instantly next time the app opens.
+  const DB_NAME = 'spellingStarVoice';
+  const STORE = 'clips';
+  let dbp = null;
+  function db() {
+    if (!('indexedDB' in window)) return Promise.resolve(null);
+    if (!dbp) {
+      dbp = new Promise((res) => {
+        try {
+          const r = indexedDB.open(DB_NAME, 1);
+          r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+          r.onsuccess = () => res(r.result);
+          r.onerror = () => res(null);
+        } catch { res(null); }
+      });
+    }
+    return dbp;
+  }
+  async function idbGet(id) {
+    const d = await db();
+    if (!d) return null;
+    return new Promise((res) => {
+      try {
+        const q = d.transaction(STORE, 'readonly').objectStore(STORE).get(id);
+        q.onsuccess = () => res(q.result || null);
+        q.onerror = () => res(null);
+      } catch { res(null); }
+    });
+  }
+  async function idbPut(id, val) {
+    const d = await db();
+    if (!d) return;
+    try { d.transaction(STORE, 'readwrite').objectStore(STORE).put(val, id); } catch { /* storage full or blocked */ }
+  }
+  function joinChunks(chunks) {
+    const out = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+    let o = 0;
+    chunks.forEach((c) => { out.set(c, o); o += c.length; });
+    return out;
+  }
+
+  // ---- Warm-up: make every word ahead of time.
+  const warmIds = new Set();
+  const warmPending = () => [...warmIds].filter((id) => { const e = cache.get(id); return !e || (!e.done && !e.failed); }).length;
+  let warmRun = 0;
 
   function audioCtx() {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -90,9 +137,13 @@
     const e = cache.get(m.id);
     if (!e) return;
     if (m.type === 'chunk') { e.chunks.push(m.audio); e.sr = m.sr; }
-    if (m.type === 'done') e.done = true;
+    if (m.type === 'done') {
+      e.done = true;
+      if (e.chunks.length) idbPut(m.id, { sr: e.sr, audio: joinChunks(e.chunks) });
+    }
     if (m.type === 'genError') e.failed = true;
     wake(e);
+    if ((m.type === 'done' || m.type === 'genError') && warmIds.has(m.id)) emit();
   }
 
   const keyOf = (text, voice, speed) => `${voice}|${speed.toFixed(2)}|${text}`;
@@ -117,6 +168,31 @@
     texts.filter(Boolean).forEach((t) => request(t, voice, speed, priority));
   }
   function clearQueue() { if (worker) worker.postMessage({ type: 'clear' }); }
+
+  // Get every text ready, in order: load saved clips from the device, and queue
+  // the rest to be made in the background (behind anything she asks for now).
+  async function warm(texts, voice, speed) {
+    if (!worker || (state !== 'ready' && state !== 'loading')) return;
+    const run = ++warmRun;
+    warmIds.clear();
+    const list = [...new Set(texts.filter(Boolean))];
+    list.forEach((t) => warmIds.add(keyOf(t, voice, speed)));
+    emit();
+    for (const t of list) {
+      if (run !== warmRun || !worker) return;
+      const id = keyOf(t, voice, speed);
+      if (cache.has(id)) continue;
+      const saved = await idbGet(id);
+      if (run !== warmRun || !worker) return;
+      if (cache.has(id)) continue;
+      if (saved && saved.audio && saved.audio.length) {
+        cache.set(id, { chunks: [saved.audio], sr: saved.sr || 24000, done: true, failed: false, waiters: new Set() });
+      } else {
+        request(t, voice, speed, 0);
+      }
+    }
+    emit();
+  }
 
   function stopAll() {
     playToken++;
@@ -184,7 +260,7 @@
   }
 
   window.NaturalVoice = {
-    VOICES, start, stop, speak, prefetch, clearQueue, stopAll, supported, hasWebGPU,
+    VOICES, start, stop, speak, prefetch, warm, clearQueue, stopAll, supported, hasWebGPU,
     status, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
   };
 })();
