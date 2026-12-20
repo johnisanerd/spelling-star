@@ -7,6 +7,9 @@
   const DATA_KEY = 'spellingStar.data.v1';
   const AUTH_KEY = 'spellingStar.auth';
   const SETTINGS_KEY = 'spellingStar.settings';
+  const SYNC_KEY = 'spellingStar.syncKey';      // proves the password to the progress sheet
+  const SYNCED_KEY = 'spellingStar.synced';     // ids of tests the sheet has confirmed
+  const SYNC_INFO_KEY = 'spellingStar.syncInfo';
   const cfg = window.SPELLING_CONFIG || {};
 
   // ---------------------------------------------------------------------------
@@ -61,7 +64,9 @@
   // Screens
   // ---------------------------------------------------------------------------
   const SCREENS = ['login', 'home', 'quiz', 'mquiz', 'results', 'progress', 'settings'];
+  let currentScreen = '';
   function show(name) {
+    currentScreen = name;
     SCREENS.forEach((s) => { $('#' + s).hidden = s !== name; });
     window.scrollTo(0, 0);
     if (name === 'home') renderHome();
@@ -318,7 +323,11 @@
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
-  const isAuthed = () => !!cfg.passwordHash && localStorage.getItem(AUTH_KEY) === cfg.passwordHash;
+  const syncOn = () => !!cfg.sheetsUrl;
+  // With the progress sheet on, a device also needs the sync key, which only
+  // a typed password can make, so older logins are asked for it once.
+  const isAuthed = () => !!cfg.passwordHash && localStorage.getItem(AUTH_KEY) === cfg.passwordHash
+    && (!syncOn() || !!localStorage.getItem(SYNC_KEY));
 
   $('#login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -330,6 +339,7 @@
       const h = await sha256(salt + c);
       if (h === cfg.passwordHash) {
         localStorage.setItem(AUTH_KEY, h);
+        localStorage.setItem(SYNC_KEY, await sha256('sync:' + salt + c));
         $('#password').value = '';
         $('#login-error').hidden = true;
         await enterApp();
@@ -352,6 +362,7 @@
       $('#words-error').hidden = false;
     }
     show('home');
+    syncNow({ pull: true });
   }
 
   // ---------------------------------------------------------------------------
@@ -714,6 +725,7 @@
     mq = null;
     renderResults(session);
     show('results');
+    syncNow();
   }
 
   // ---------------------------------------------------------------------------
@@ -915,6 +927,7 @@
     quiz = null;
     renderResults(session);
     show('results');
+    syncNow();
   }
 
   // ---------------------------------------------------------------------------
@@ -954,6 +967,8 @@
       $('#practice-missed-btn').onclick = () => startQuiz('Missed words', missed);
     }
     $('#again-btn').textContent = s.kind === 'math' && lastQuiz && !lastQuiz.questions ? 'Practice more' : 'Take it again';
+    shownResultId = s.id;
+    renderResultSync();
     soundDone();
     if (p >= 90) confetti();
   }
@@ -1148,6 +1163,7 @@
     $('#nv-fast-row').hidden = !NV.hasWebGPU();
     $('#nv-fast').checked = settings.fast;
     renderVoiceStatus(NV.status());
+    renderSyncStatus();
   }
   document.querySelectorAll('input[name="engine"]').forEach((r) => r.addEventListener('change', () => {
     settings.engine = r.value;
@@ -1192,12 +1208,9 @@
     try {
       const incoming = JSON.parse(await file.text());
       if (!incoming || !Array.isArray(incoming.sessions)) throw new Error('bad file');
-      const valid = incoming.sessions.filter((s) => s && s.id && s.at && Array.isArray(s.results));
-      const have = new Set(data.sessions.map((s) => s.id));
-      const added = valid.filter((s) => !have.has(s.id));
-      data.sessions = data.sessions.concat(added).sort((a, b) => a.at - b.at);
-      saveData();
-      toast(`Loaded ${plural(added.length, 'new test')} from the backup.`);
+      const added = mergeSessions(incoming.sessions);
+      toast(`Loaded ${plural(added, 'new test')} from the backup.`);
+      syncNow();
     } catch {
       toast("That file isn't a Spelling Star backup.");
     }
@@ -1205,15 +1218,130 @@
 
   $('#logout-btn').addEventListener('click', () => {
     localStorage.removeItem(AUTH_KEY);
+    localStorage.removeItem(SYNC_KEY);
     show('login');
   });
   $('#reset-btn').addEventListener('click', () => {
-    if (!confirm('Erase ALL tests and scores on this device? This cannot be undone. (Download a backup first if you want to keep them.)')) return;
+    const ask = syncOn()
+      ? 'Erase all tests and scores on this device? They stay in the progress sheet and come back the next time the app opens. To remove tests for good, delete their rows in the Google Sheet.'
+      : 'Erase ALL tests and scores on this device? This cannot be undone. (Download a backup first if you want to keep them.)';
+    if (!confirm(ask)) return;
     if (!confirm('Are you sure? Everything will be erased.')) return;
     data = { version: 1, sessions: [] };
     saveData();
     toast('Progress erased.');
   });
+
+  // ---------------------------------------------------------------------------
+  // Progress sheet sync (Google Sheet + Apps Script, see sheets/SETUP.md).
+  // Tests are always saved on the device first; the sheet gets a copy, and on
+  // start the app pulls the sheet's copy back so any device has the history.
+  // ---------------------------------------------------------------------------
+  const synced = new Set(readJSON(SYNCED_KEY, []));
+  const sync = { busy: false, lastOk: readJSON(SYNC_INFO_KEY, {}).lastOk || 0, error: '' };
+  let shownResultId = null;
+  let syncChain = Promise.resolve();
+  const saveSynced = () => localStorage.setItem(SYNCED_KEY, JSON.stringify([...synced]));
+  const pendingSessions = () => data.sessions.filter((s) => !synced.has(s.id));
+
+  // Adds sessions not already here; returns how many were added.
+  function mergeSessions(list) {
+    const valid = (Array.isArray(list) ? list : []).filter((s) => s && s.id && s.at && Array.isArray(s.results));
+    const have = new Set(data.sessions.map((s) => s.id));
+    const added = valid.filter((s) => !have.has(s.id) && have.add(s.id));
+    if (added.length) {
+      data.sessions = data.sessions.concat(added).sort((a, b) => a.at - b.at);
+      saveData();
+    }
+    return added.length;
+  }
+
+  async function callSheet(action, extra = {}) {
+    // text/plain keeps this a "simple" request: Apps Script can't answer a CORS preflight.
+    const res = await fetch(cfg.sheetsUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ key: localStorage.getItem(SYNC_KEY), action, ...extra }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const out = await res.json();
+    if (!out || !out.ok) throw new Error((out && out.error) || 'no answer');
+    return out;
+  }
+
+  async function doSync(pull) {
+    if (!syncOn() || !localStorage.getItem(SYNC_KEY)) return;
+    if (!pull && !pendingSessions().length) return;
+    if (navigator.onLine === false) { sync.error = 'offline'; renderSyncStatus(); return; }
+    sync.busy = true;
+    renderSyncStatus();
+    try {
+      if (pull) {
+        const out = await callSheet('pull');
+        const list = Array.isArray(out.sessions) ? out.sessions : [];
+        list.forEach((s) => s && s.id && synced.add(s.id));
+        saveSynced();
+        if (mergeSessions(list)) {
+          if (currentScreen === 'home') renderHome();
+          if (currentScreen === 'progress') renderProgress();
+        }
+      }
+      let pending = pendingSessions();
+      while (pending.length) {
+        const out = await callSheet('save', { sessions: pending.slice(0, 20) });
+        (out.saved || []).forEach((id) => synced.add(id));
+        saveSynced();
+        const left = pendingSessions();
+        if (left.length >= pending.length) throw new Error('the sheet did not take the tests');
+        pending = left;
+      }
+      sync.lastOk = Date.now();
+      sync.error = '';
+      localStorage.setItem(SYNC_INFO_KEY, JSON.stringify({ lastOk: sync.lastOk }));
+    } catch (err) {
+      sync.error = (err && err.message) || String(err);
+    } finally {
+      sync.busy = false;
+      renderSyncStatus();
+    }
+  }
+  // One sync at a time; later calls wait their turn.
+  function syncNow({ pull = false } = {}) {
+    syncChain = syncChain.then(() => doSync(pull)).catch(() => {});
+    return syncChain;
+  }
+  window.addEventListener('online', () => syncNow());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+
+  function syncErrorText(e) {
+    if (e === 'wrong key') return "The sheet didn't accept the password. In the sheet, run Spelling Star → Set password… again.";
+    if (e === 'not set up') return 'The sheet has no password yet. In the sheet, run Spelling Star → Set password….';
+    if (e === 'offline') return 'No internet right now.';
+    return `Couldn't reach the sheet (${e}).`;
+  }
+  function renderSyncStatus() {
+    renderResultSync();
+    const line = $('#sync-status');
+    if (!line) return;
+    $('#sync-now').hidden = !syncOn();
+    if (!syncOn()) { line.textContent = 'Not set up. Progress is saved on this device only.'; return; }
+    const n = pendingSessions().length;
+    const time = sync.lastOk ? new Date(sync.lastOk).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+    if (sync.busy) line.textContent = 'Sending to the progress sheet…';
+    else if (n) line.textContent = `${plural(n, 'test')} waiting to send.${sync.error ? ' ' + syncErrorText(sync.error) : ''}`;
+    else if (sync.error) line.textContent = `All tests are saved. ${syncErrorText(sync.error)}`;
+    else line.textContent = `All tests are saved to the progress sheet ✓${time ? ` (checked ${time})` : ''}`;
+  }
+  function renderResultSync() {
+    const el = $('#result-sync');
+    if (!el) return;
+    if (!syncOn() || !shownResultId) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = synced.has(shownResultId) ? 'Saved to the progress sheet ✓'
+      : sync.busy ? 'Saving to the progress sheet…'
+        : 'Saved on this device. It will go to the progress sheet when the internet is back.';
+  }
+  $('#sync-now').addEventListener('click', () => syncNow({ pull: true }));
 
   // ---------------------------------------------------------------------------
   // Natural voice status (home banner, settings line, "thinking" speaker)

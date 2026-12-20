@@ -23,9 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build site with the password from the SPELLING_PASSWORD secret
+      - name: Build site with the password and progress-sheet secrets
         env:
           SPELLING_PASSWORD: ${{ secrets.SPELLING_PASSWORD }}
+          SHEETS_URL: ${{ secrets.SHEETS_URL }}
           SALT: spelling-star:${{ github.repository }}
         run: |
           if [ -z "$SPELLING_PASSWORD" ]; then
@@ -35,7 +36,13 @@ jobs:
           HASH=$(printf '%s%s' "$SALT" "$SPELLING_PASSWORD" | sha256sum | cut -d' ' -f1)
           mkdir -p _site
           cp -R index.html coi-sw.js css js words.txt _site/
-          printf 'window.SPELLING_CONFIG = { salt: "%s", passwordHash: "%s" };\n' "$SALT" "$HASH" > _site/config.js
+          # SHEETS_URL is optional: without it the app keeps progress on the device only.
+          SHEETS_URL=$(printf '%s' "$SHEETS_URL" | tr -d '[:space:]"')
+          case "$SHEETS_URL" in
+            ""|https://script.google.com/*) ;;
+            *) echo "::error::SHEETS_URL must be the https://script.google.com/... web app URL."; exit 1 ;;
+          esac
+          printf 'window.SPELLING_CONFIG = { salt: "%s", passwordHash: "%s", sheetsUrl: "%s" };\n' "$SALT" "$HASH" "$SHEETS_URL" > _site/config.js
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5

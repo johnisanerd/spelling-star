@@ -98,8 +98,31 @@ workflow (Actions tab → Run workflow). She will need to log in again.
   (tap a day to see every test, its score, and what she typed), a chart of the
   last 20 scores, and a table of every word.
 - Progress is saved in the browser on the device she uses (local storage).
-  Use **Settings → Download backup** now and then. **Load backup** on another
-  device merges the tests in.
+  With the progress sheet set up (below), every test is also copied to a
+  Google Sheet, and any device that logs in gets the whole history back.
+  Without it, use **Settings → Download backup** now and then.
+
+## Progress in Google Sheets, with reminders (optional)
+
+A Google Sheet in your own account can keep every test, show her progress on
+your phone, and email you:
+
+- at about **6 pm on any day with no practice**, and
+- a **weekly summary on Sunday evening**: tests, days practiced, scores,
+  most-missed words and the weakest fraction skills.
+
+The sheet's script ([sheets/Code.gs](sheets/Code.gs)) also answers the app:
+it saves each finished test once and sends the history back at login. Setup
+takes about 5 minutes: follow [sheets/SETUP.md](sheets/SETUP.md). Until the
+`SHEETS_URL` secret is set, the app works exactly as before.
+
+Ours: the [progress sheet](https://docs.google.com/spreadsheets/d/1eW3rt_wbtfx_AQpM8hPh9ZQy-WX-Nu2Fet6lHAsGq7c/edit)
+and its [Apps Script project](https://script.google.com/u/0/home/projects/1ldFI6maLIFmwuQcacwZU5g5m1vCsJYavBVR9xtY_dolu2CPuysvGAc_Y/edit).
+Both open only for the account that owns them.
+
+The app proves it knows the password with a key made from the typed password,
+which isn't in the public code, so a stranger who finds the sheet's web
+address can't read or add scores.
 
 ## Run it locally
 

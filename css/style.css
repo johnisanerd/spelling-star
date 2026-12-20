@@ -305,3 +305,6 @@ body.voice-busy .btn.speaker { animation: thinking 1s ease-in-out infinite; }
   .card { padding: 14px; }
 }
 .sign-box { min-width: 1.4em; margin: 0 0.2em; }
+
+/* Progress sheet sync note on the results screen */
+.sync-note { margin: 6px 0 0; font-size: 0.9rem; color: var(--muted); }
